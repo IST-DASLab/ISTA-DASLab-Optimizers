@@ -360,7 +360,8 @@ class DashGpuProcessor2D:
             if use_nesterov:
                 for blockM, blockPshmp in zip(M.iter_blocks(), Pshmp.iter_blocks()):
                     assert tuple(blockM.shape) == tuple(blockPshmp.shape)
-                    blockPshmp.mul_(mu).add_(blockM)
+                    # blockPshmp.mul_(mu).add_(blockM) # bug caught in https://github.com/kozistr/pytorch_optimizer/issues/497
+                    blockPshmp.add_(blockM, alpha=mu) # the fix
                 # end for
                 U = Pshmp
             else:

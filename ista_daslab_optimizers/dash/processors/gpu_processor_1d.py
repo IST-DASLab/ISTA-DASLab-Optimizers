@@ -345,7 +345,8 @@ class DashGpuProcessor1D:
             M.mul_(mu).add_(Pshmp)
 
             if use_nesterov:
-                Pshmp.mul_(mu).add_(M)
+                # Pshmp.mul_(mu).add_(M) # bug caught in https://github.com/kozistr/pytorch_optimizer/issues/497
+                Pshmp.add_(M, alpha=mu) # the fix
                 U = Pshmp
             else:
                 U = M
