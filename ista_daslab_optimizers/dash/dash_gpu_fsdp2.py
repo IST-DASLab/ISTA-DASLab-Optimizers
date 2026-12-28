@@ -1,21 +1,10 @@
-from collections import defaultdict
-
 import torch
-import torch.distributed as dist
 from torch.distributed.tensor import DTensor
-
-from .dash_config import DashConfig
-from .processors import DashGpuProcessor2D, DashGpuProcessor1D
 from .dash_gpu import DashGpu
 from ..ista_optimizer import ISTAOptimizer
 
-STATE_PROCESSOR_2D = "dash_layer_processor_2D"
 
 class DashGpuFSDP2(DashGpu):
-    def __init__(self, param_groups, lr, weight_decay, config: DashConfig):
-        super().__init__(param_groups, lr=lr, weight_decay=weight_decay, config=config)
-        self.dash_processor_1d: DashGpuProcessor1D = None
-        self.dash_processor_2d: DashGpuProcessor2D = None
 
     @torch.no_grad()
     def create_param_buckets(self):

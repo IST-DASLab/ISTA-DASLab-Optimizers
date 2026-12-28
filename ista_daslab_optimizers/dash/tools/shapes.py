@@ -244,7 +244,8 @@ class DashShapesCalculator:
         in the DashShape object.
         """
         R, C = shape
-        assert (R % B == 0) or (C % B == 0), f"Block size must be a multiple of rows and columns: {R=}, {C=}, {B=}"
+        if B <= 0 or (R % B and C % B):
+            raise ValueError(f"Block size {B} must be positive and divide at least one dimension of the shard ({R}, {C}).")
 
         # Compute full block extents
         R_full = (R // B) * B # store for populating

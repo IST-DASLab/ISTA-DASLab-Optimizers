@@ -217,7 +217,7 @@ class DashGpuProcessor1D:
         cfg = self.cfg
         start_prec_step = cfg.start_prec_step
         inv_root_freq = cfg.inv_root_freq
-        if t >= start_prec_step and (t == 1 or t % inv_root_freq == 0):
+        if t >= start_prec_step and (t == max(1, start_prec_step) or t % inv_root_freq == 0):
             DashRootInvertor.invert(Xin=self.L, Xout=self.invL, cfg=cfg, root=2)
 
     @torch.no_grad()

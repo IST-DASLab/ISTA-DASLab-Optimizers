@@ -41,10 +41,10 @@ class DashRootInvEVD:
                 This heuristic is presented in section 3.2.1 (1) of Distributed Shampoo paper: https://arxiv.org/pdf/2309.06497#page=15 (gray box):
                 L_min = min_i lambda_i
                 L_new = L - min(L_min, 0) * ones + epsilon * ones
-                      = L + (epsilon - min(L_min, 0)) * ones
+                      = L + (epsilon - min(L_min, 0)) * ones                
                 """
                 L_min = L.min(dim=1, keepdim=True).values
-                L.add_(eps - L_min.clamp(max=0))
+                L.sub_(L_min.clamp(max=0)).add_(eps)
 
         if heuristic == DashEvdHeuristic.RELU:
             L[L > 0] **= (-1. / root) # raise to the -1/root only the non-zero values

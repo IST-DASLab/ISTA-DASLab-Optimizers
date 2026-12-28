@@ -10,7 +10,7 @@ from .dash_config import DashConfig
 from .types import DashAlgoOneDim
 from .processors import DashGpuProcessor1D, DashGpuProcessor2D
 
-STATE_PROCESSOR_2D = "dash_layer_processor_2D"
+# STATE_PROCESSOR_2D = "dash_layer_processor_2D"
 
 class DashGpu(DashBase):
     """

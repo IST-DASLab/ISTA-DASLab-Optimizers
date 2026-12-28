@@ -223,7 +223,7 @@ class DashGpuProcessor2D:
         start_prec_step = cfg.start_prec_step
         inv_root_freq = cfg.inv_root_freq
 
-        if t >= start_prec_step and (t == 1 or t % inv_root_freq == 0):
+        if t >= start_prec_step and (t == max(1, start_prec_step) or t % inv_root_freq == 0):
             for blockLR, blockInvLR in zip(self.LR.iter_blocks(), self.invLR.iter_blocks()):
                 assert tuple(blockLR.shape) == tuple(blockInvLR.shape)
                 DashRootInvertor.invert(Xin=blockLR, Xout=blockInvLR, cfg=cfg, root=4)
