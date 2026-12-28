@@ -1,16 +1,11 @@
-import os
 import torch
 import torch.distributed as dist
 from typing_extensions import override
 from functools import partial
 
-from ..ista_optimizer import ISTAOptimizer
 from .dash_base import DashBase
 from .dash_config import DashConfig
-from .types import DashAlgoOneDim
 from .processors import DashGpuProcessor1D, DashGpuProcessor2D
-
-# STATE_PROCESSOR_2D = "dash_layer_processor_2D"
 
 class DashGpu(DashBase):
     """
@@ -41,6 +36,19 @@ class DashGpu(DashBase):
         super().__init__(param_groups, lr=lr, weight_decay=weight_decay, config=config)
         self.dash_processor_1d: DashGpuProcessor1D = None # will process all 1D layers (after squeezing)
         self.dash_processor_2d: DashGpuProcessor2D = None  # will process all 2D layers (after squeezing & reshaping)
+
+        self.register_load_state_dict_post_hook(
+            lambda optim: optim.create_param_buckets()
+        )
+
+    def add_param_groups(self, param_group):
+        if getattr(self, "is_state_initialized", False):
+            raise RuntimeError(f"DASH requires all prameter groups before the first step!")
+
+        super().add_param_group(param_group)
+
+        if hasattr(self, "buckets"):
+            self.create_param_buckets()
 
     @torch.no_grad()
     def get_ndim_params_from_current_bucket(self, ndim):
@@ -88,7 +96,7 @@ class DashGpu(DashBase):
 
         ##### Apply weight decay to 2D layers
         for index, group, state, p, psq, psq2d in self.get_ndim_params_from_current_bucket(ndim=2): # apply weight decay only for 2D layers
-            lr = group['lr'] # this will also be available after the for-loop
+            lr = group['lr']
             wd = group['weight_decay']
 
             if wd > 0:
