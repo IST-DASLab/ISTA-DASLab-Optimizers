@@ -49,6 +49,7 @@ class DashGpuProcessor2D:
     def _initialize(self):
         cfg = self.cfg
         assert cfg.grafting_type == DashGraftingType.ADAM
+
         B = cfg.block_size
 
         p0 = next(self.bucket_func())[3] # the generator bucket_func() yields (index, group, state, p, psq, psq2d)
@@ -59,15 +60,20 @@ class DashGpuProcessor2D:
         DSBH_like = DashStackedBlocksHandler.like
 
         zeros = partial(torch.zeros, dtype=dtype, device=device, requires_grad=False)
-        zeros_like = torch.zeros_like
 
         rank = dist.get_rank() if dist.is_initialized() else 0
 
+        shapes = []
         for index, group, state, p, psq, psq2d in self.bucket_func():
-            state[STATE_DASH_SHAPE]: DashMultiShape = DashShapesCalculator.get_stacked_shapes_per_single_linear_layer(shape=psq2d.shape, B=cfg.block_size)
+            shape = DashShapesCalculator.get_stacked_shapes_per_single_linear_layer(
+                shape=psq2d.shape,
+                B=state.get("local_block_size", B), # local_block_size is set in DashGpuFSDP2
+            )
+            state[STATE_DASH_SHAPE] = shape
+            shapes.append(shape)
         # end for
 
-        self.shape_G, self.shape_LR = DashShapesCalculator.get_stacked_shape_for_all_linear_layers(self.bucket_func, B)
+        self.shape_G, self.shape_LR = DashShapesCalculator.get_stacked_shape_for_all_linear_layers(shapes)
         print(f'[rank={rank}] shape_G: {self.shape_G}, shape_LR: {self.shape_LR}')
 
         # define matrices storing both full and rests in the handler
@@ -97,29 +103,33 @@ class DashGpuProcessor2D:
         """
         Copy the gradient from model parameters to our GPU-stacked buffer G.
         """
-        cfg = self.cfg
-        B = cfg.block_size
-
         G: DashStackedBlocksHandler = self.G
         G.reset_stacking_indices() # important when we update the stacked blocks
 
         for pi, group, state, p, psq, psq2d in self.bucket_func():
             g = p.grad.squeeze().view_as(psq2d) # 2D gradient (capital G is reserved for the stacked blocks)
-            R, C = psq2d.shape
+
             blockified_shape: DashMultiShape = state[STATE_DASH_SHAPE]  # the current layer has this blockified shape
 
-            R_full = blockified_shape.stats.R_full
-            C_full = blockified_shape.stats.C_full
-            num_row_blocks = blockified_shape.stats.num_row_blocks
-            num_col_blocks = blockified_shape.stats.num_col_blocks
-            row_rest = blockified_shape.stats.row_rest
-            col_rest = blockified_shape.stats.col_rest
+            # Effective block size of this parameter or shard region
+            B = blockified_shape.Gfull.m
+
+            stats = blockified_shape.stats
+
+            R_full = stats.R_full
+            C_full = stats.C_full
+
+            num_row_blocks = stats.num_row_blocks
+            num_col_blocks = stats.num_col_blocks
+
+            row_rest = stats.row_rest
+            col_rest = stats.col_rest
 
             # if R_full > 0 and C_full > 0: # this is always True, it's commented because it is redundant
             X_full = g[:R_full, :C_full]
             view_shape = (num_row_blocks, B, num_col_blocks, B)
             blocks_full = X_full.view(view_shape).transpose(1, 2).reshape(-1, B, B)
-            batch_size_full = blockified_shape.Gfull.b
+            # batch_size_full = blockified_shape.Gfull.b
 
             G.stack_block(block=blocks_full, action='copy')
 
@@ -388,7 +398,7 @@ class DashGpuProcessor2D:
 
             DashGpuPartitioner.reconstruct_from_blocks_for_2d(full_block=blockGfull,
                                                               rest_block=blockGrest,
-                                                              block_size=cfg.block_size,
+                                                              block_size=Rfull, # changed from cfg.block_size for FSDP2
                                                               stats=multi_shape.stats,
                                                               out=p.grad) # save the reconstructed block in p.grad
             p.add_(p.grad, alpha=-lr) # weight decay is applied in optimizer step

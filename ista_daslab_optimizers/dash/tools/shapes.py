@@ -1,3 +1,4 @@
+# from torch.distributed.tensor import DTensor
 from dataclasses import dataclass
 
 from ..types import DashPartitionInfo
@@ -196,7 +197,9 @@ class DashShapesCalculator:
         """
         N = shape[0]
         E = shape[1]
-        assert E % B == 0
+
+        B = min(B, E)
+        E = ((E + B - 1) // B) * B
 
         R_full = (E // B) * B # store for populating
         num_row_blocks = R_full // B
@@ -274,44 +277,33 @@ class DashShapesCalculator:
                                                    col_rest=col_rest, ),
                               is_norm_layer_stack=False)
 
-    def get_stacked_shape_for_all_linear_layers(bucket_func, B):
+    @staticmethod
+    def get_stacked_shape_for_all_linear_layers(shapes):
         """
         This function sums up the batch dimensions of all DashShape objects in the state field of params p.
         For the full blocks, we can maintain only one variable to count batch sizes
         For the rest blocks, different layers on a GPU can have different rests b. Therefore, we need a
         dictionary with keys=b and value=sum_of_batch_sizes
         """
-        # Gfull = DashShape3D(0, B, B)
-        # Grest = {}
-        G = {
-            (B, B): DashShape3D(0, B, B)
-        }
+        def add(table, shape):
+            if shape is None:
+                return
 
-        LR = { # dictionary where key=b or B and value = N: b is the rest size (b < B) and N is the 0-th (batch) dimension of DASHrest
-            (B, B): DashShape3D(0, B, B), # will add shapes to the batch dimension
-        }
-        for index, group, state, p, psq, psq2d in bucket_func():
-            pshape = DashShapesCalculator.get_stacked_shapes_per_single_linear_layer(shape=psq2d.shape, B=B)
-            # Gfull += pshape.Gfull # adds only batch dimensions
-            # LRfull += pshape.LRfull # adds only batch dimensions
-            G[(B, B)] += pshape.Gfull
-            LR[(B, B)] += pshape.LRfull
+            key = (shape.m, shape.n)
+            if key in table:
+                table[key] += shape
+            else:
+                table[key] = shape
+        # end def add
 
-            if pshape.has_rest:
-                keyGrest = pshape.Grest[1:] # last two dimensions of the shape
-                keyLR = pshape.LRrest[1:] # has shape (n, b, b) and choose last 'b'
+        G = dict()
+        LR = dict() # dictionary where key=b or B and value = N: b is the rest size (b < B) and N is the 0-th (batch) dimension of DASHrest
 
-                if keyGrest not in G:
-                    G[keyGrest] = pshape.Grest
-                else:
-                    G[keyGrest] += pshape.Grest
-
-                if keyLR not in LR:
-                    LR[keyLR] = pshape.LRrest
-                else:
-                    LR[keyLR] += pshape.LRrest
+        for multi_shape in shapes:
+            add(G, multi_shape.Gfull)
+            add(G, multi_shape.Grest)
+            add(LR, multi_shape.LRfull)
+            add(LR, multi_shape.LRrest)
         # end for-loop
 
-        # return Gfull, Grest, LRfull, LRrest
-        # return Gfull, Grest, LR
         return G, LR

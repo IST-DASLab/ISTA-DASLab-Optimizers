@@ -137,7 +137,7 @@ class DashGpuProcessor1D:
         batch_size = g_view.b  # this will be 2
         gi = 0  # pointer in the self.G_full buffer
         for pi, group, state, p, psq, psq2d in self.bucket_func():  # gi/pi = global/param index
-            self.G[gi: gi + batch_size].copy_(p.grad.squeeze().view(g_view.as_tuple()))
+            self.G[gi: gi + batch_size].view(-1)[:p.numel()].copy_(p.grad.view(-1))
             gi += batch_size  # advance pointer
 
     @torch.no_grad()
@@ -364,7 +364,7 @@ class DashGpuProcessor1D:
 
         i = 0 # indexes self.U
         for index, group, state, p, psq, psq2d in self.bucket_func():
-            u = U[i : i + batch_size].view_as(p)
+            u = U[i : i + batch_size].view(-1)[:p.numel()].view_as(p)
             i += batch_size
             p.add_(u, alpha=-lr)
 
