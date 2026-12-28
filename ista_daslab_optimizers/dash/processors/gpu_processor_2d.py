@@ -88,7 +88,7 @@ class DashGpuProcessor2D:
     # end _initialize
 
     @torch.no_grad()
-    def update_layer(self, t, lr):
+    def update_layer(self, t):
         self._copy_gradient()
         self._update_factors()
         self._update_grafting()
@@ -96,7 +96,7 @@ class DashGpuProcessor2D:
         self._update_grad_ema()
         self._compute_grafting_direction(t)
         self._compute_shampoo_direction(t)
-        self._apply_momentum_with_nesterov_then_update_weights(lr)
+        self._apply_momentum_with_nesterov_then_update_weights()
 
     @torch.no_grad()
     def _copy_gradient(self):
@@ -336,7 +336,7 @@ class DashGpuProcessor2D:
             pass
 
     @torch.no_grad()
-    def _apply_momentum_with_nesterov_then_update_weights(self, lr):
+    def _apply_momentum_with_nesterov_then_update_weights(self):
         """
         Apply momentum on P_t and nesterov if it is enabled.
         Update weights given the final update P_t
@@ -401,7 +401,7 @@ class DashGpuProcessor2D:
                                                               block_size=Rfull, # changed from cfg.block_size for FSDP2
                                                               stats=multi_shape.stats,
                                                               out=p.grad) # save the reconstructed block in p.grad
-            p.add_(p.grad, alpha=-lr) # weight decay is applied in optimizer step
+            p.add_(p.grad, alpha=-group["lr"]) # weight decay is applied in optimizer step
 
 
     ############################################################

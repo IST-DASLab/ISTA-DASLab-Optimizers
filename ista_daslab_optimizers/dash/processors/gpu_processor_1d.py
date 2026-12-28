@@ -84,7 +84,7 @@ class DashGpuProcessor1D:
     # end _initialize
 
     @torch.no_grad()
-    def update_layer(self, t, lr):
+    def update_layer(self, t):
         self._copy_gradient()
         self._update_factors()
         self._update_grafting()
@@ -92,7 +92,7 @@ class DashGpuProcessor1D:
         self._update_grad_ema()
         self._compute_grafting_direction(t)
         self._compute_shampoo_direction(t)
-        self._apply_momentum_with_nesterov_then_update_weights(lr)
+        self._apply_momentum_with_nesterov_then_update_weights()
 
     @torch.no_grad()
     def _copy_gradient(self):
@@ -318,7 +318,7 @@ class DashGpuProcessor1D:
             pass
 
     @torch.no_grad()
-    def _apply_momentum_with_nesterov_then_update_weights(self, lr):
+    def _apply_momentum_with_nesterov_then_update_weights(self):
         """
         Apply momentum on P_t and nesterov if it is enabled.
         Update weights given the final update P_t
@@ -366,7 +366,7 @@ class DashGpuProcessor1D:
         for index, group, state, p, psq, psq2d in self.bucket_func():
             u = U[i : i + batch_size].view(-1)[:p.numel()].view_as(p)
             i += batch_size
-            p.add_(u, alpha=-lr)
+            p.add_(u, alpha=-group["lr"])
 
     ############################################################
     ########## FUNCTIONS NOT RELATED TO SHAMPOO UPDATE

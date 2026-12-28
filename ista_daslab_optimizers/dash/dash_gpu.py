@@ -97,10 +97,10 @@ class DashGpu(DashBase):
 
         ##### UPDATE 1D & 2D layers with Shampoo (AdaGrad)
         if self.dash_processor_1d is not None:
-            self.dash_processor_1d.update_layer(t=self.optim_steps, lr=self.param_groups[0]['lr'])
+            self.dash_processor_1d.update_layer(t=self.optim_steps)
 
         if self.dash_processor_2d is not None:
-            self.dash_processor_2d.update_layer(t=self.optim_steps, lr=self.param_groups[0]['lr'])
+            self.dash_processor_2d.update_layer(t=self.optim_steps)
 
         self.sync_params()
 
