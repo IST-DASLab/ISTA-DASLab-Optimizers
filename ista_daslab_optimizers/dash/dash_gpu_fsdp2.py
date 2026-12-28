@@ -31,13 +31,14 @@ class DashGpuFSDP2(DashGpu):
     @torch.no_grad()
     def get_ndim_params_from_current_bucket(self, ndim):
         for index, group, p in self.buckets[ndim]:
-            g = p.grad
-
-            if not isinstance(g, DTensor) or g.placements != p.placements or g.device_mesh != p.device_mesh:
-                raise RuntimeError(f"Missing or mismatched gradient for parameter with index {index}")
-
             local_p = p.to_local().detach()
-            local_p.grad = g.to_local() # for compatibility to be able to use p.grad in DashGpuProcessors
+            if self.is_state_initialized:
+                g = p.grad
+
+                if not isinstance(g, DTensor) or g.placements != p.placements or g.device_mesh != p.device_mesh:
+                    raise RuntimeError(f"Missing or mismatched gradient for parameter with index {index}")
+
+                local_p.grad = g.to_local() # for compatibility to be able to use p.grad in DashGpuProcessors
 
             # function from DashGpu returns (index, group, state, p, psq, psq2d)
             yield index, group, self.state[p], local_p, local_p, local_p if ndim == 2 else None
