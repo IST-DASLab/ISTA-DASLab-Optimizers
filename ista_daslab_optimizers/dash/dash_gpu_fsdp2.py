@@ -59,14 +59,12 @@ class DashGpuFSDP2(DashGpu):
             return
 
         groups = {}
-        for _, _, _, p in self.buckets[2]:
+        for _, _, p in self.buckets[2]:
             key = (tuple(p.shape), tuple(p.to_local().shape))
             groups.setdefault(key, []).append(p)
 
         lines = [
-            f"[DashGpuFSDP2 | rank {rank}] Requested block size B={self.config.block_size}",
-            f"{'Weight':<14} {'Local shard':<14} {'Layers':>6}",
-            f"{'B':>6} {'Full blocks':>12} Remainders",
+            f"[DashGpuFSDP2 | rank {rank}] Requested block size B={self.config.block_size} {'Weight':<14} {'Local shard':<14} {'Layers':>6} {'B':>6} {'Full blocks':>12} Remainders"
         ]
 
         for ((R, C), (r, c)), params in groups.items():
