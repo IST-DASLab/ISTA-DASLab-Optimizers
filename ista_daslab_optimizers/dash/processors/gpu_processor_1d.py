@@ -84,7 +84,7 @@ class DashGpuProcessor1D:
     # end _initialize
 
     @torch.no_grad()
-    def update_layer(self, t, lr):
+    def update_layer(self, t):
         self._copy_gradient()
         self._update_factors()
         self._update_grafting()
@@ -92,7 +92,7 @@ class DashGpuProcessor1D:
         self._update_grad_ema()
         self._compute_grafting_direction(t)
         self._compute_shampoo_direction(t)
-        self._apply_momentum_with_nesterov_then_update_weights(lr)
+        self._apply_momentum_with_nesterov_then_update_weights()
 
     @torch.no_grad()
     def _copy_gradient(self):
@@ -137,7 +137,7 @@ class DashGpuProcessor1D:
         batch_size = g_view.b  # this will be 2
         gi = 0  # pointer in the self.G_full buffer
         for pi, group, state, p, psq, psq2d in self.bucket_func():  # gi/pi = global/param index
-            self.G[gi: gi + batch_size].copy_(p.grad.squeeze().view(g_view.as_tuple()))
+            self.G[gi: gi + batch_size].view(-1)[:p.numel()].copy_(p.grad.view(-1))
             gi += batch_size  # advance pointer
 
     @torch.no_grad()
@@ -217,7 +217,7 @@ class DashGpuProcessor1D:
         cfg = self.cfg
         start_prec_step = cfg.start_prec_step
         inv_root_freq = cfg.inv_root_freq
-        if t >= start_prec_step and (t == 1 or t % inv_root_freq == 0):
+        if t >= start_prec_step and (t == max(1, start_prec_step) or t % inv_root_freq == 0):
             DashRootInvertor.invert(Xin=self.L, Xout=self.invL, cfg=cfg, root=2)
 
     @torch.no_grad()
@@ -318,7 +318,7 @@ class DashGpuProcessor1D:
             pass
 
     @torch.no_grad()
-    def _apply_momentum_with_nesterov_then_update_weights(self, lr):
+    def _apply_momentum_with_nesterov_then_update_weights(self):
         """
         Apply momentum on P_t and nesterov if it is enabled.
         Update weights given the final update P_t
@@ -364,9 +364,9 @@ class DashGpuProcessor1D:
 
         i = 0 # indexes self.U
         for index, group, state, p, psq, psq2d in self.bucket_func():
-            u = U[i : i + batch_size].view_as(p)
+            u = U[i : i + batch_size].view(-1)[:p.numel()].view_as(p)
             i += batch_size
-            p.add_(u, alpha=-lr)
+            p.add_(u, alpha=-group["lr"])
 
     ############################################################
     ########## FUNCTIONS NOT RELATED TO SHAMPOO UPDATE

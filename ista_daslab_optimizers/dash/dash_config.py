@@ -45,3 +45,10 @@ class DashConfig:
 
     ### Chebyshev (CBSHV)
     cbshv_degree: int = 20
+
+    def __post_init__(self):
+        if self.inv_root_freq <= 0:
+            raise ValueError(f"inv_root_freq must be a positive integer")
+
+        if self.start_prec_step > 1 and self.start_prec_step % self.inv_root_freq != 0:
+            raise ValueError(f"start_prec_step={self.start_prec_step} must be a multiple of inv_root_freq={self.inv_root_freq} when greater than 1")

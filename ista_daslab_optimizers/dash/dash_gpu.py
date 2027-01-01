@@ -1,16 +1,11 @@
-import os
 import torch
 import torch.distributed as dist
 from typing_extensions import override
 from functools import partial
 
-from ..ista_optimizer import ISTAOptimizer
 from .dash_base import DashBase
 from .dash_config import DashConfig
-from .types import DashAlgoOneDim
 from .processors import DashGpuProcessor1D, DashGpuProcessor2D
-
-STATE_PROCESSOR_2D = "dash_layer_processor_2D"
 
 class DashGpu(DashBase):
     """
@@ -41,6 +36,110 @@ class DashGpu(DashBase):
         super().__init__(param_groups, lr=lr, weight_decay=weight_decay, config=config)
         self.dash_processor_1d: DashGpuProcessor1D = None # will process all 1D layers (after squeezing)
         self.dash_processor_2d: DashGpuProcessor2D = None  # will process all 2D layers (after squeezing & reshaping)
+
+        self.register_load_state_dict_post_hook(
+            lambda optim: optim.create_param_buckets()
+        )
+
+    def _dash_buffers(self):
+        buffers = {}
+
+        processors_factor_names = (
+            (self.dash_processor_1d, ("L", "invL")),
+            (self.dash_processor_2d, ("LR", "invLR")),
+        )
+        for proc, factors in processors_factor_names:
+            if proc is None:
+                continue
+
+            factor_names = (*factors, "A", "tildeG", "M")
+            for fname in factor_names:
+                buf = getattr(proc, fname)
+
+                if buf is None:
+                    continue
+
+                if torch.is_tensor(buf):
+                    buffers[proc.name, fname] = buf
+                else:
+                    for shape, block in buf.iter_shapes_blocks():
+                        buffers[proc.name, fname, shape] = block
+
+        return buffers
+
+    def _dash_layout(self):
+        worker = (dist.get_rank(), dist.get_world_size()) if dist.is_initialized() else (0, 1)
+
+        params = tuple(
+            (tuple(p.shape), p.requires_grad, str(getattr(p, "placements", ())))
+            for group in self.param_groups
+            for p in group["params"]
+        )
+
+        return type(self).__name__, worker, repr(self.config), params
+
+    def state_dict(self):
+        sd = super().state_dict()
+
+        sd["state"] = {
+            # exclude dash_shape because contains DashMultiShape and it is regenerated during init
+            i: {k: v for k, v in state.items() if k != "dash_shape"}
+            for i, state in sd["state"].items()
+        }
+
+        sd["dash"] = {
+            "layout": self._dash_layout(),
+            "steps": self.optim_steps,
+            "buffers": self._dash_buffers(),
+        }
+
+        return sd
+
+    @torch.no_grad()
+    def load_state_dict(self, state_dict):
+        dash = state_dict.get("dash")
+
+        if dash is None or dash["layout"] != self._dash_layout():
+            raise ValueError(f"Missing or incompatible DASH checkpoint")
+
+        super().load_state_dict(state_dict)
+
+        self.dash_processor_1d = None
+        self.dash_processor_2d = None
+
+        self.is_state_initialized = False
+        self.optim_steps = dash["steps"]
+
+        if self.optim_steps == 0:
+            return
+
+        self.init_optimizer_states()
+
+        current = self._dash_buffers()
+        saved = dash["buffers"]
+
+        if current.keys() != saved.keys():
+            raise ValueError("DASH buffers do not match the checkpoint buffers!")
+
+        for key, dst in current.items():
+            src = saved[key]
+
+            if dst.shape != src.shape or dst.dtype != src.dtype:
+                raise ValueError(f"Incompatible DASH buffer {key}: shape or dtype does not match!")
+
+            dst.copy_(src)
+        # end for key, dst
+
+        self.is_state_initialized = True
+
+    def add_param_group(self, param_group):
+        if getattr(self, "is_state_initialized", False):
+            raise RuntimeError(f"DASH requires all prameter groups before the first step!")
+
+        super().add_param_group(param_group)
+
+        if hasattr(self, "buckets"):
+            self.create_param_buckets()
 
     @torch.no_grad()
     def get_ndim_params_from_current_bucket(self, ndim):
@@ -88,7 +187,7 @@ class DashGpu(DashBase):
 
         ##### Apply weight decay to 2D layers
         for index, group, state, p, psq, psq2d in self.get_ndim_params_from_current_bucket(ndim=2): # apply weight decay only for 2D layers
-            lr = group['lr'] # this will also be available after the for-loop
+            lr = group['lr']
             wd = group['weight_decay']
 
             if wd > 0:
@@ -97,10 +196,10 @@ class DashGpu(DashBase):
 
         ##### UPDATE 1D & 2D layers with Shampoo (AdaGrad)
         if self.dash_processor_1d is not None:
-            self.dash_processor_1d.update_layer(t=self.optim_steps, lr=self.param_groups[0]['lr'])
+            self.dash_processor_1d.update_layer(t=self.optim_steps)
 
         if self.dash_processor_2d is not None:
-            self.dash_processor_2d.update_layer(t=self.optim_steps, lr=self.param_groups[0]['lr'])
+            self.dash_processor_2d.update_layer(t=self.optim_steps)
 
         self.sync_params()
 
